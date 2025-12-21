@@ -6,3 +6,9 @@ scikit-learn
 matplotlib
 pyyaml
 faiss-gpu
+requests
+gdown
+transformers
+sentencepiece
+pykeen
+torch-geometric
