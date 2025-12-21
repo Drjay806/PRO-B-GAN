@@ -8,6 +8,7 @@
   "prothgt_val_pt": "prothgt-prott5-val-graph.pt",
   "prothgt_test_pt": "prothgt-prott5-test-graph.pt",
   "prothgt_embedding_key_map": {},
+  "prothgt_skip_download": true
 
   "kgbert_data_dir": "/content/kg-bert/data",
 
