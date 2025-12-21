@@ -1,0 +1,29 @@
+{
+  "dataset_name": "umls",
+  "variant": "with_inverses",
+
+  "train_path": "/content/drive/MyDrive/1282025 pro b gan/datasets/umls/with_inverses/processed/train.csv",
+  "val_path": "/content/drive/MyDrive/1282025 pro b gan/datasets/umls/with_inverses/processed/val.csv",
+  "test_path": "/content/drive/MyDrive/1282025 pro b gan/datasets/umls/with_inverses/processed/test.csv",
+
+  "entity_embedding_path": "/content/drive/MyDrive/1282025 pro b gan/datasets/umls/with_inverses/processed/ent_semantic.pt",
+
+  "embed_dim": 500,
+  "noise_dim": 64,
+
+  "batch_size": 256,
+  "num_epochs": 30,
+
+  "lr_g": 0.0001,
+  "lr_d": 0.0001,
+
+  "neg_k": 128,
+  "filtered_negatives": true,
+
+  "device": "cuda",
+
+  "log_every": 50,
+  "save_every": 5,
+
+  "output_dir": "/content/drive/MyDrive/1282025 pro b gan/runs/umls"
+}
