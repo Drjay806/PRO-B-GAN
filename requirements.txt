@@ -12,3 +12,6 @@ transformers
 sentencepiece
 pykeen
 torch-geometric
+torch
+sentencepiece
+accelerate
