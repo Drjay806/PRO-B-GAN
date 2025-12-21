@@ -1,7 +1,7 @@
 {
   "base_path": "/content/drive/MyDrive/1282025 pro b gan",
 
-  "prothgt_gdrive_folder_url": "PASTE_YOUR_GDRIVE_FOLDER_URL_HERE",
+  "prothgt_gdrive_folder_url": "https://drive.google.com/drive/u/0/folders/1dn_jxdTj45nEigAXWHd0jcyxdBTkP80R",
   "prothgt_dataset_name": "prothgt_prott5",
   "prothgt_embed_dim": 500,
   "prothgt_train_pt": "prothgt-prott5-train-graph.pt",
