@@ -13,19 +13,20 @@ cfg = {
     "prothgt_val_pt": "prothgt-prott5-val-graph.pt",
     "prothgt_test_pt": "prothgt-prott5-test-graph.pt",
 
-    # Run inspect once to learn these keys, then set them here
-    # Example:
-    # "prothgt_embedding_key_map": {
-    #   "protein": ["x", "prott5", "embedding"],
-    #   "drug": ["x"],
-    #   "disease": ["x"],
-    # }
-    "prothgt_embedding_key_map": {},
-
     "kgbert_data_dir": "/content/kg-bert/data",
 
     "inverse_overlap_threshold": 0.5,
+
+    "build_text_embeddings": True,
+    "text_device": "cuda",
+    "text_batch_size": 64,
+    "text_max_length": 64,
+    "prefer_entity2textlong": True,
+
+    "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
+    "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2",
 }
+
 
 out = prepare_all_datasets(cfg)
 print(json.dumps(out, indent=2))
