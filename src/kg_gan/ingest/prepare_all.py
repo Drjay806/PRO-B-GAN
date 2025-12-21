@@ -17,6 +17,11 @@ def _sync_raw(src: str, dst: str) -> None:
         return
     shutil.copytree(src, dst)
 
+def _find_file_recursive(root: str, filename: str) -> str:
+    for dirpath, _, filenames in os.walk(root):
+        if filename in filenames:
+            return os.path.join(dirpath, filename)
+    raise FileNotFoundError(f"Could not find {filename} under {root}")
 
 def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     base_path = cfg["base_path"]
@@ -40,20 +45,28 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     # {"protein": ["x"], "drug": ["x"], "disease": ["x"]}
     prothgt_embedding_key_map = cfg.get("prothgt_embedding_key_map", {})
 
+    prothgt_skip_download = bool(cfg.get("prothgt_skip_download", False))
+
     for variant in ["with_inverses", "no_inverses"]:
         dp = DatasetPaths(base_path, prothgt_dataset_name, variant)
         ensure_dirs(dp)
 
-        gdown_folder(prothgt_folder_url, dp.raw_dir)
+        if not prothgt_skip_download:
+            gdown_folder(prothgt_folder_url, dp.raw_dir)
+
+        train_pt = _find_file_recursive(dp.raw_dir, prothgt_train_pt)
+        val_pt = _find_file_recursive(dp.raw_dir, prothgt_val_pt)
+        test_pt = _find_file_recursive(dp.raw_dir, prothgt_test_pt)
 
         meta = ingest_prothgt_split_graphs(
-            train_pt=os.path.join(dp.raw_dir, prothgt_train_pt),
-            val_pt=os.path.join(dp.raw_dir, prothgt_val_pt),
-            test_pt=os.path.join(dp.raw_dir, prothgt_test_pt),
+            train_pt=train_pt,
+            val_pt=val_pt,
+            test_pt=test_pt,
             out_dir_processed=dp.processed_dir,
             embed_dim=prothgt_embed_dim,
             embedding_key_map=prothgt_embedding_key_map,
         )
+
         meta["variant"] = variant
         out[f"{prothgt_dataset_name}:{variant}"] = meta
 
