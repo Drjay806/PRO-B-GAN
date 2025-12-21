@@ -13,9 +13,21 @@ from .embed_text import build_entity_semantic_embeddings_from_kgbert_folder
 
 
 def _sync_raw(src: str, dst: str) -> None:
-    if os.path.exists(dst):
-        return
-    shutil.copytree(src, dst)
+    os.makedirs(dst, exist_ok=True)
+    for dirpath, dirnames, filenames in os.walk(src):
+        rel = os.path.relpath(dirpath, src)
+        out_dir = dst if rel == "." else os.path.join(dst, rel)
+        os.makedirs(out_dir, exist_ok=True)
+
+        for d in dirnames:
+            os.makedirs(os.path.join(out_dir, d), exist_ok=True)
+
+        for fn in filenames:
+            s = os.path.join(dirpath, fn)
+            t = os.path.join(out_dir, fn)
+            if not os.path.exists(t):
+                shutil.copy2(s, t)
+
 
 def _find_file_recursive(root: str, filename: str) -> str:
     for dirpath, _, filenames in os.walk(root):
