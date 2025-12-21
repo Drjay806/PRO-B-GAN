@@ -1,14 +1,13 @@
 {
   "base_path": "/content/drive/MyDrive/1282025 pro b gan",
 
-  "prothgt_gdrive_folder_url": "https://drive.google.com/drive/u/0/folders/1dn_jxdTj45nEigAXWHd0jcyxdBTkP80R",
+  "prothgt_skip_download": true,
   "prothgt_dataset_name": "prothgt_prott5",
   "prothgt_embed_dim": 500,
   "prothgt_train_pt": "prothgt-prott5-train-graph.pt",
   "prothgt_val_pt": "prothgt-prott5-val-graph.pt",
   "prothgt_test_pt": "prothgt-prott5-test-graph.pt",
   "prothgt_embedding_key_map": {},
-  "prothgt_skip_download": true
 
   "kgbert_data_dir": "/content/kg-bert/data",
 
