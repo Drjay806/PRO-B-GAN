@@ -33,7 +33,16 @@ def ingest_kgbert_dataset(
     dev_path = os.path.join(src_dir, "dev.tsv")
     if not os.path.exists(dev_path):
         dev_path = os.path.join(src_dir, "valid.tsv")
+    
     test_path = os.path.join(src_dir, "test.tsv")
+    
+    if not os.path.exists(train_path):
+        raise FileNotFoundError(f"Missing train split: {train_path}")
+    if not os.path.exists(dev_path):
+        raise FileNotFoundError(f"Missing dev/valid split: {dev_path}")
+    if not os.path.exists(test_path):
+        raise FileNotFoundError(f"Missing test split: {test_path}")
+
 
     train_raw = read_tsv_triples(train_path)
     val_raw = read_tsv_triples(dev_path)
