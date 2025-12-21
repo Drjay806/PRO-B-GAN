@@ -5,7 +5,7 @@ tqdm
 scikit-learn
 matplotlib
 pyyaml
-faiss-gpu
+faiss-cpu
 requests
 gdown
 transformers
