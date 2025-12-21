@@ -32,7 +32,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     # ----------------------------
     # 1) ProtHGT (from Drive folder)
     # ----------------------------
-    prothgt_folder_url = cfg["prothgt_gdrive_folder_url"]
+    prothgt_folder_url = cfg.get("prothgt_gdrive_folder_url", "")
     prothgt_dataset_name = cfg.get("prothgt_dataset_name", "prothgt_prott5")
     prothgt_embed_dim = int(cfg.get("prothgt_embed_dim", 500))
 
@@ -136,7 +136,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     # ----------------------------
     # 3) Kinship (via PyKEEN)
     # ----------------------------
-    for variant in ["with_inverses", "no_inverses"]:
+    for variant in ["with_inverses"]:
         dp = DatasetPaths(base_path, "kinship", variant)
         ensure_dirs(dp)
 
