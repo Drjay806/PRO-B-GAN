@@ -47,7 +47,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     prothgt_skip_download = bool(cfg.get("prothgt_skip_download", False))
 
-    for variant in ["with_inverses", "no_inverses"]:
+    for variant in ["with_inverses"]:
         dp = DatasetPaths(base_path, prothgt_dataset_name, variant)
         ensure_dirs(dp)
 
