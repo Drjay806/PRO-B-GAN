@@ -1,19 +1,14 @@
 from __future__ import annotations
 
 import os
-import json
 import time
 import random
-from dataclasses import dataclass, asdict
-from typing import Dict, List, Tuple, Optional, Any
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 import numpy as np
 import torch
 
-
-# ======================================================================================
-# Utilities
-# ======================================================================================
 
 def set_seed(seed: int) -> None:
     random.seed(seed)
@@ -27,99 +22,94 @@ def ensure_dir(path: str) -> None:
     os.makedirs(path, exist_ok=True)
 
 
-def l2norm(x: torch.Tensor, dim: int = -1, eps: float = 1e-12) -> torch.Tensor:
-    return x / (x.norm(p=2, dim=dim, keepdim=True) + eps)
-
-
 def now_str() -> str:
     return time.strftime("%Y%m%d_%H%M%S")
 
 
-# ======================================================================================
-# Config
-# ======================================================================================
+def resolve_device(device_str: str) -> torch.device:
+    if not device_str:
+        device_str = "cuda" if torch.cuda.is_available() else "cpu"
+    return torch.device(device_str)
+
 
 @dataclass
 class Config:
-    # Paths
     base_path: str = "./runs"
     run_name: str = "kg_gan"
+    output_dir: str = ""
 
-    # Inputs: processed triples and embeddings
     data_dir: str = "./data/processed"
-
-    # Triples files (CSV) with columns: H,R,T
     train_file: str = "train.csv"
     val_file: str = "val.csv"
     test_file: str = "test.csv"
-
-    # Embeddings for entities and relations
-    ent_emb_path: str = "ent_emb.pt"   # can be .pt or .npy
-    rel_emb_path: str = "rel_emb.pt"   # can be .pt or .npy
-
-    # Optional meta.json
     meta_file: str = "meta.json"
 
-    # Output
-    output_dir: str = ""  # if empty, auto-created under base_path/run_name_timestamp
-    save_every: int = 1
-
-    # Model dims
     embed_dim: int = 500
     noise_dim: int = 64
-    context_dim: int = 500   # context output dim (often = embed_dim)
+    context_dim: int = 500
 
-    # Generator
+    ent_rgcn_path: str = "ent_rgcn.pt"
+    ent_bert_path: str = "ent_bert.pt"
+    rel_emb_path: str = "rel_emb.pt"
+
+    node_types_path: str = ""  # optional .npy int64 of length num_entities
+    use_type_fusion: bool = False
+
+    fusion_mode: str = "per_relation"  # "global" | "per_relation" | "per_type"
+    fusion_init_alpha: float = 0.5
+
     gen_hidden: int = 1024
     gen_dropout: float = 0.1
     gen_use_context: bool = True
-    gen_use_self_attn: bool = False
 
-    # Discriminator
     use_discriminator: bool = True
     disc_hidden: int = 1024
     disc_dropout: float = 0.1
     label_smoothing_real: float = 0.9
     label_smoothing_fake: float = 0.1
 
-    # Training
     seed: int = 42
-    device: str = ""  # "", "cpu", "cuda"
+    device: str = ""
     batch_size: int = 256
     lr_gen: float = 1e-4
     lr_disc: float = 2e-4
+    lr_fusion: float = 1e-4
     weight_decay: float = 0.0
 
-    # Phases
     pretrain_epochs: int = 10
     adversarial_epochs: int = 120
 
-    # Negative sampling
-    neg_k: int = 1024
-    hard_frac: float = 0.25
-    medium_frac: float = 0.50
-    easy_frac: float = 0.25
-
-    # Filtering negatives (avoid sampling known positives)
     use_filtered_negatives: bool = True
     use_filtered_eval: bool = True
-    eval_chunk_size: int = 100000
+    eval_chunk_size: int = 5000
 
-    # Type-constrained negatives (optional, from meta.json)
     use_type_constrained_negs: bool = True
 
-    # Neighbor context cache
+    neg_k: int = 1024
+    neg_easy_frac: float = 0.50
+    neg_medium_frac: float = 0.30
+    neg_hard_frac: float = 0.20
+
+    hard_miner_refresh_epochs: int = 5
+    hard_miner_pool_mult: int = 8  # candidate pool = hard_k * mult
+
+    context_neighbor_dropout: float = 0.40  # 0.30 to 0.50
+    context_mask_leave_one_out: bool = True
     max_neighbors_per_rel: int = 64
+    no_context_learned: bool = True
 
-    # Misc
+    retrieval_margin: float = 0.2
+    retrieval_neg_k: int = 128
+
+    manifold_loss_weight: float = 0.05
+    norm_target: float = 1.0
+
+    use_faiss: bool = False
+    faiss_k: int = 10
+
     log_every: int = 100
+    save_every: int = 1
     resume_path: str = ""
-
-
-def resolve_device(device_str: str) -> torch.device:
-    if device_str is None or device_str.strip() == "":
-        device_str = "cuda" if torch.cuda.is_available() else "cpu"
-    return torch.device(device_str)
 
 
 def build_config(overrides: Optional[Dict[str, Any]] = None) -> Config:
@@ -129,4 +119,10 @@ def build_config(overrides: Optional[Dict[str, Any]] = None) -> Config:
             if not hasattr(cfg, k):
                 raise ValueError(f"Unknown config field: {k}")
             setattr(cfg, k, v)
+
+    if not cfg.output_dir:
+        cfg.output_dir = os.path.join(cfg.base_path, f"{cfg.run_name}_{now_str()}")
+    ensure_dir(cfg.output_dir)
+
+    set_seed(cfg.seed)
     return cfg
