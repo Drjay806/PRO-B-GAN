@@ -112,9 +112,10 @@ def ingest_prothgt_split_graphs(
     if default_candidates is None:
         default_candidates = ["x", "feat", "features", "embedding", "emb", "node_emb"]
 
-    train_hd = torch.load(train_pt, map_location="cpu")
-    val_hd = torch.load(val_pt, map_location="cpu")
-    test_hd = torch.load(test_pt, map_location="cpu")
+    train_hd = torch.load(train_pt, map_location="cpu", weights_only=False)
+    val_hd = torch.load(val_pt, map_location="cpu", weights_only=False)
+    test_hd = torch.load(test_pt, map_location="cpu", weights_only=False)
+
 
     offsets, id2type, node_types_arr = _build_type_offsets(train_hd)
 
