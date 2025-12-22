@@ -7,6 +7,8 @@ from typing import Dict, Any, List, Tuple, Optional
 
 import torch
 
+from .io_utils import write_csv_triples
+
 
 def _torch_load_graph(path: str):
     # PyTorch 2.6+ defaults weights_only=True which breaks loading PyG graph objects.
@@ -39,12 +41,10 @@ def _infer_node_feat(data_obj, ntype: str, embedding_key_map: Dict[str, List[str
 
 
 def _heuristic_inverse_rel_name(rel: str) -> Optional[str]:
-    # Common conventions
     if rel.startswith("rev_"):
         return rel[4:]
     if rel.endswith("_reverse"):
         return rel[: -len("_reverse")]
-    # If no obvious pattern, return None
     return None
 
 
@@ -53,8 +53,6 @@ def _remove_inverse_edges(
     rel_id2name: List[str],
     overlap_threshold: float,
 ) -> List[Tuple[int, int, int]]:
-    # Heuristic: if relation has a detected inverse name, and overlap is high between
-    # r(h,t) and inv(t,h), drop the inverse relation edges.
     rel_to_pairs = {}
     for h, r, t in triples:
         rel_to_pairs.setdefault(r, set()).add((h, t))
@@ -75,13 +73,11 @@ def _remove_inverse_edges(
         if not r_pairs or not inv_pairs:
             continue
 
-        # compute overlap between r_pairs and swapped inv_pairs
         swapped_inv = {(t, h) for (h, t) in inv_pairs}
         inter = len(r_pairs.intersection(swapped_inv))
         denom = max(1, min(len(r_pairs), len(inv_pairs)))
         overlap = inter / denom
 
-        # If this looks like a true inverse, drop the "rev_" or "_reverse" one.
         if overlap >= overlap_threshold:
             if r_name.startswith("rev_") or r_name.endswith("_reverse"):
                 to_drop_rel_ids.add(r_id)
@@ -89,8 +85,7 @@ def _remove_inverse_edges(
     if not to_drop_rel_ids:
         return triples
 
-    out = [(h, r, t) for (h, r, t) in triples if r not in to_drop_rel_ids]
-    return out
+    return [(h, r, t) for (h, r, t) in triples if r not in to_drop_rel_ids]
 
 
 def ingest_prothgt_split_graphs(
@@ -110,11 +105,9 @@ def ingest_prothgt_split_graphs(
     val_hd = _torch_load_graph(val_pt)
     test_hd = _torch_load_graph(test_pt)
 
-    # Expect HeteroData-like interface: node_types and edge_types
     node_types = list(train_hd.node_types)
     edge_types = list(train_hd.edge_types)  # (src_type, rel, dst_type)
 
-    # global entity id offsets per node type
     offsets = {}
     total = 0
     per_type_sizes = {}
@@ -124,7 +117,6 @@ def ingest_prothgt_split_graphs(
         per_type_sizes[nt] = int(n)
         total += int(n)
 
-    # relation mapping
     rel_names = []
     for (s, r, t) in edge_types:
         rel_names.append(f"{s}::{r}::{t}")
@@ -137,9 +129,7 @@ def ingest_prothgt_split_graphs(
             rel_name = f"{s}::{r}::{t}"
             r_id = rel_name2id[rel_name]
             ei = hd[(s, r, t)].edge_index
-            if not isinstance(ei, torch.Tensor):
-                continue
-            if ei.numel() == 0:
+            if not isinstance(ei, torch.Tensor) or ei.numel() == 0:
                 continue
             src = ei[0].tolist()
             dst = ei[1].tolist()
@@ -158,18 +148,13 @@ def ingest_prothgt_split_graphs(
         val_tr = _remove_inverse_edges(val_tr, rel_names, overlap_threshold)
         test_tr = _remove_inverse_edges(test_tr, rel_names, overlap_threshold)
 
-    def write_csv(path: str, triples: List[Tuple[int, int, int]]):
-        with open(path, "w") as f:
-            for h, r, t in triples:
-                f.write(f"{h},{r},{t}\n")
+    # Write with headers, consistent with the rest of your ingestion
+    import numpy as np
+    write_csv_triples(os.path.join(out_dir_processed, "train.csv"), np.asarray(train_tr, dtype=np.int64))
+    write_csv_triples(os.path.join(out_dir_processed, "val.csv"), np.asarray(val_tr, dtype=np.int64))
+    write_csv_triples(os.path.join(out_dir_processed, "test.csv"), np.asarray(test_tr, dtype=np.int64))
 
-    write_csv(os.path.join(out_dir_processed, "train.csv"), train_tr)
-    write_csv(os.path.join(out_dir_processed, "val.csv"), val_tr)
-    write_csv(os.path.join(out_dir_processed, "test.csv"), test_tr)
-
-    # Build entity embeddings by concatenating per-type node features (semantic init)
     ent_sem = torch.zeros(total, embed_dim, dtype=torch.float32)
-
     for nt in node_types:
         x = _infer_node_feat(train_hd, nt, embedding_key_map).float()
         x = _pad_or_truncate(x, embed_dim)
