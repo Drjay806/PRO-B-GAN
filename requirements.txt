@@ -15,3 +15,5 @@ torch-geometric
 torch
 sentencepiece
 accelerate
+torch-geometric
+sentence-transformers
