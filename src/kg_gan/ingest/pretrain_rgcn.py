@@ -78,9 +78,19 @@ def pretrain_rgcn(
     if not os.path.exists(train_path):
         raise FileNotFoundError(f"Missing train.csv in {processed_dir}")
 
-    train_tr = load_triples(train_path)  # LongTensor [N,3] on CPU
-    if train_tr.numel() == 0:
+    train_tr = load_triples(train_path)
+
+    if isinstance(train_tr, torch.Tensor):
+        tr = train_tr
+    else:
+        tr = torch.as_tensor(train_tr)
+    
+    if tr.numel() == 0:
         raise ValueError("train.csv is empty")
+    
+    if tr.dtype != torch.long:
+        tr = tr.long()
+
 
     if os.path.exists(meta_path):
         import json
@@ -89,8 +99,9 @@ def pretrain_rgcn(
         num_entities = int(meta["num_entities"])
         num_relations = int(meta["num_relations"])
     else:
-        num_entities = int(torch.max(torch.stack([train_tr[:, 0], train_tr[:, 2]])).item()) + 1
-        num_relations = int(train_tr[:, 1].max().item()) + 1
+        num_entities = int(torch.max(torch.stack([tr[:, 0], tr[:, 2]])).item()) + 1
+        num_relations = int(tr[:, 1].max().item()) + 1
+
 
     x_sem = _maybe_make_semantic_init(
         processed_dir=processed_dir,
@@ -101,9 +112,9 @@ def pretrain_rgcn(
         device=dev,
     )
 
-    src = train_tr[:, 0].to(dev)
-    rel = train_tr[:, 1].to(dev)
-    dst = train_tr[:, 2].to(dev)
+    src = tr[:, 0].to(dev)
+    rel = tr[:, 1].to(dev)
+    dst = tr[:, 2].to(dev)
 
     edge_index = torch.stack([src, dst], dim=0)
     edge_type = rel
