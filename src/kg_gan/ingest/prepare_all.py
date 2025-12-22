@@ -43,6 +43,9 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     out: Dict[str, Any] = {}
 
+    # ----------------------------
+    # Shared text embedding settings
+    # ----------------------------
     build_text_embeddings = bool(cfg.get("build_text_embeddings", True))
     text_device = cfg.get("text_device", "cuda")
     text_batch_size = int(cfg.get("text_batch_size", 64))
@@ -50,10 +53,38 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     prefer_entity2textlong = bool(cfg.get("prefer_entity2textlong", True))
     text_use_cls = bool(cfg.get("text_use_cls", False))
 
+    # ----------------------------
+    # Shared RGCN settings (mini-batch)
+    # ----------------------------
     build_rgcn_embeddings = bool(cfg.get("build_rgcn_embeddings", False))
     rgcn_device = cfg.get("rgcn_device", "cuda")
     rgcn_epochs = int(cfg.get("rgcn_epochs", 30))
     rgcn_lr = float(cfg.get("rgcn_lr", 1e-3))
+
+    # NEW: mini-batch controls (safe defaults for a big GPU)
+    rgcn_batch_size = int(cfg.get("rgcn_batch_size", 2048))
+    rgcn_num_neighbors = list(cfg.get("rgcn_num_neighbors", [25, 15]))
+    rgcn_num_workers = int(cfg.get("rgcn_num_workers", 0))
+    rgcn_num_bases = cfg.get("rgcn_num_bases", 32)
+    rgcn_dropout = float(cfg.get("rgcn_dropout", 0.0))
+    rgcn_fp16 = bool(cfg.get("rgcn_fp16", True))
+    rgcn_pin_memory = bool(cfg.get("rgcn_pin_memory", True))
+
+    # Filenames used downstream
+    # ent_bert.pt is the semantic embedding from text
+    # ent_semantic_rgcn.pt is the refined embedding after RGCN
+    rgcn_semantic_filename = str(cfg.get("rgcn_semantic_filename", "ent_bert.pt"))
+    rgcn_out_entity = str(cfg.get("rgcn_out_entity", "ent_semantic_rgcn.pt"))
+    rgcn_out_rel = str(cfg.get("rgcn_out_rel", "rel_rgcn.pt"))
+
+    # Allow random init only for datasets without text (Kinship)
+    allow_random_semantic_init_default = bool(cfg.get("allow_random_semantic_init", False))
+
+    # Normalize num_bases (allow "none" or None)
+    if rgcn_num_bases is None or str(rgcn_num_bases).lower() == "none":
+        rgcn_num_bases_norm = None
+    else:
+        rgcn_num_bases_norm = int(rgcn_num_bases)
 
     # ----------------------------
     # 1) ProtHGT
@@ -91,6 +122,9 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
             overlap_threshold=inverse_overlap_threshold,
         )
 
+        # ProtHGT typically already has an initial embedding file created by ingest.
+        # Your current code expects ent_semantic.pt for ProtHGT initialization.
+        # Keep it as-is unless you change ingest_prothgt_split_graphs output naming.
         if build_rgcn_embeddings:
             pretrain_rgcn(
                 processed_dir=dp.processed_dir,
@@ -98,10 +132,21 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                 device=rgcn_device,
                 epochs=rgcn_epochs,
                 lr=rgcn_lr,
-                semantic_filename="ent_semantic.pt",
-                output_entity_filename="ent_semantic_rgcn.pt",
-                output_relation_filename="rel_rgcn.pt",
+                semantic_filename=str(cfg.get("prothgt_rgcn_semantic_filename", "ent_semantic.pt")),
+                output_entity_filename=rgcn_out_entity,
+                output_relation_filename=rgcn_out_rel,
                 allow_random_semantic_init=False,
+                batch_size=int(cfg.get("prothgt_rgcn_batch_size", rgcn_batch_size)),
+                num_neighbors=list(cfg.get("prothgt_rgcn_num_neighbors", rgcn_num_neighbors)),
+                num_workers=int(cfg.get("prothgt_rgcn_num_workers", rgcn_num_workers)),
+                num_bases=(
+                    None
+                    if cfg.get("prothgt_rgcn_num_bases", rgcn_num_bases_norm) in [None, "none"]
+                    else int(cfg.get("prothgt_rgcn_num_bases", rgcn_num_bases_norm))
+                ),
+                dropout=float(cfg.get("prothgt_rgcn_dropout", rgcn_dropout)),
+                use_fp16=bool(cfg.get("prothgt_rgcn_fp16", rgcn_fp16)),
+                pin_memory=bool(cfg.get("prothgt_rgcn_pin_memory", rgcn_pin_memory)),
             )
 
         meta["variant"] = variant
@@ -139,6 +184,8 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                 overlap_threshold=inverse_overlap_threshold,
             )
 
+            # Build semantic embeddings from entity2text*.txt
+            # IMPORTANT: output_filename is ent_bert.pt to match your downstream trainer naming.
             if build_text_embeddings:
                 model_name = umls_text_model if name == "umls" else yago_text_model
                 build_entity_semantic_embeddings_from_kgbert_folder(
@@ -151,7 +198,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     device=text_device,
                     prefer_long=prefer_entity2textlong,
                     use_cls=text_use_cls,
-                    output_filename="ent_semantic.pt",
+                    output_filename=rgcn_semantic_filename,  # default: ent_bert.pt
                 )
 
             if build_rgcn_embeddings:
@@ -161,10 +208,17 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     device=rgcn_device,
                     epochs=rgcn_epochs,
                     lr=rgcn_lr,
-                    semantic_filename="ent_semantic.pt",
-                    output_entity_filename="ent_semantic_rgcn.pt",
-                    output_relation_filename="rel_rgcn.pt",
-                    allow_random_semantic_init=False,
+                    semantic_filename=rgcn_semantic_filename,
+                    output_entity_filename=rgcn_out_entity,
+                    output_relation_filename=rgcn_out_rel,
+                    allow_random_semantic_init=allow_random_semantic_init_default,
+                    batch_size=rgcn_batch_size,
+                    num_neighbors=rgcn_num_neighbors,
+                    num_workers=rgcn_num_workers,
+                    num_bases=rgcn_num_bases_norm,
+                    dropout=rgcn_dropout,
+                    use_fp16=rgcn_fp16,
+                    pin_memory=rgcn_pin_memory,
                 )
 
             meta["variant"] = variant
@@ -177,6 +231,10 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     kinship_rgcn_epochs = int(cfg.get("kinship_rgcn_epochs", rgcn_epochs))
     kinship_rgcn_lr = float(cfg.get("kinship_rgcn_lr", rgcn_lr))
 
+    # Optional: allow different sampling knobs for kinship
+    kinship_rgcn_batch_size = int(cfg.get("kinship_rgcn_batch_size", rgcn_batch_size))
+    kinship_rgcn_num_neighbors = list(cfg.get("kinship_rgcn_num_neighbors", rgcn_num_neighbors))
+
     for variant in ["with_inverses", "no_inverses"]:
         dp = DatasetPaths(base_path, "kinship", variant)
         ensure_dirs(dp)
@@ -187,6 +245,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
             overlap_threshold=inverse_overlap_threshold,
         )
 
+        # Kinship has no text semantics, so allow random init if we want structural-only.
         if build_rgcn_embeddings and kinship_build_structural_init:
             pretrain_rgcn(
                 processed_dir=dp.processed_dir,
@@ -194,10 +253,21 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                 device=rgcn_device,
                 epochs=kinship_rgcn_epochs,
                 lr=kinship_rgcn_lr,
-                semantic_filename="ent_semantic.pt",
-                output_entity_filename="ent_semantic_rgcn.pt",
-                output_relation_filename="rel_rgcn.pt",
+                semantic_filename=str(cfg.get("kinship_rgcn_semantic_filename", "ent_semantic.pt")),
+                output_entity_filename=rgcn_out_entity,
+                output_relation_filename=rgcn_out_rel,
                 allow_random_semantic_init=True,
+                batch_size=kinship_rgcn_batch_size,
+                num_neighbors=kinship_rgcn_num_neighbors,
+                num_workers=int(cfg.get("kinship_rgcn_num_workers", rgcn_num_workers)),
+                num_bases=(
+                    None
+                    if cfg.get("kinship_rgcn_num_bases", rgcn_num_bases_norm) in [None, "none"]
+                    else int(cfg.get("kinship_rgcn_num_bases", rgcn_num_bases_norm))
+                ),
+                dropout=float(cfg.get("kinship_rgcn_dropout", rgcn_dropout)),
+                use_fp16=bool(cfg.get("kinship_rgcn_fp16", rgcn_fp16)),
+                pin_memory=bool(cfg.get("kinship_rgcn_pin_memory", rgcn_pin_memory)),
             )
 
         meta["variant"] = variant
