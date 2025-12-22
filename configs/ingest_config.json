@@ -4,24 +4,31 @@
 
   "build_text_embeddings": true,
   "build_rgcn_embeddings": true,
+
   "embed_dim": 500,
 
   "rgcn_device": "cuda",
   "rgcn_epochs": 30,
   "rgcn_lr": 0.001,
 
+  "rgcn_batch_size": 2048,
+  "rgcn_num_neighbors": [25, 15],
+  "rgcn_num_workers": 0,
+  "rgcn_num_bases": 32,
+  "rgcn_dropout": 0.0,
+  "rgcn_fp16": true,
+  "rgcn_pin_memory": true,
+
+  "rgcn_semantic_filename": "ent_bert.pt",
+  "rgcn_out_entity": "ent_semantic_rgcn.pt",
+  "rgcn_out_rel": "rel_rgcn.pt",
+
   "text_device": "cuda",
   "text_batch_size": 64,
   "text_max_length": 64,
+  "prefer_entity2textlong": true,
+  "text_use_cls": false,
 
-  "prothgt_dataset_name": "prothgt_prott5",
-  "prothgt_embed_dim": 500,
-  "prothgt_skip_download": true,
-  "prothgt_train_pt": "prothgt-prott5-train-graph.pt",
-  "prothgt_val_pt": "prothgt-prott5-val-graph.pt",
-  "prothgt_test_pt": "prothgt-prott5-test-graph.pt",
+  "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
+  "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2
 
-  "inverse_overlap_threshold": 0.5,
-
-  "kinship_build_structural_init": true
-}
