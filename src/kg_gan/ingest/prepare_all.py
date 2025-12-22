@@ -1,4 +1,3 @@
-# src/kg_gan/ingest/prepare_all.py
 from __future__ import annotations
 
 import os
@@ -38,10 +37,6 @@ def _find_file_recursive(root: str, filename: str) -> str:
     raise FileNotFoundError(f"Could not find {filename} under {root}")
 
 
-def _should_build_rgcn(cfg: Dict[str, Any]) -> bool:
-    return bool(cfg.get("build_rgcn_embeddings", False))
-
-
 def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     base_path = cfg["base_path"]
     inverse_overlap_threshold = float(cfg.get("inverse_overlap_threshold", 0.5))
@@ -55,35 +50,31 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     prefer_entity2textlong = bool(cfg.get("prefer_entity2textlong", True))
     text_use_cls = bool(cfg.get("text_use_cls", False))
 
+    build_rgcn_embeddings = bool(cfg.get("build_rgcn_embeddings", False))
     rgcn_device = cfg.get("rgcn_device", "cuda")
     rgcn_epochs = int(cfg.get("rgcn_epochs", 30))
     rgcn_lr = float(cfg.get("rgcn_lr", 1e-3))
 
     # ----------------------------
-    # 1) ProtHGT (from Drive folder OR manually placed)
+    # 1) ProtHGT
     # ----------------------------
     prothgt_folder_url = cfg.get("prothgt_gdrive_folder_url", "")
     prothgt_dataset_name = cfg.get("prothgt_dataset_name", "prothgt_prott5")
     prothgt_embed_dim = int(cfg.get("prothgt_embed_dim", 500))
 
-    prothgt_train_pt = cfg.get("prothgt_train_pt", "")
-    prothgt_val_pt = cfg.get("prothgt_val_pt", "")
-    prothgt_test_pt = cfg.get("prothgt_test_pt", "")
+    prothgt_train_pt = cfg["prothgt_train_pt"]
+    prothgt_val_pt = cfg["prothgt_val_pt"]
+    prothgt_test_pt = cfg["prothgt_test_pt"]
 
     prothgt_embedding_key_map = cfg.get("prothgt_embedding_key_map", {})
     prothgt_skip_download = bool(cfg.get("prothgt_skip_download", False))
 
-    # ProtHGT: create both variants (with_inverses + no_inverses)
-    # Inverse removal happens INSIDE ingest_prothgt_split_graphs (must support remove_inverses_variant)
     for variant in ["with_inverses", "no_inverses"]:
         dp = DatasetPaths(base_path, prothgt_dataset_name, variant)
         ensure_dirs(dp)
 
         if not prothgt_skip_download and prothgt_folder_url:
             gdown_folder(prothgt_folder_url, dp.raw_dir)
-
-        if not prothgt_train_pt or not prothgt_val_pt or not prothgt_test_pt:
-            raise ValueError("ProtHGT requires prothgt_train_pt, prothgt_val_pt, prothgt_test_pt in config")
 
         train_pt = _find_file_recursive(dp.raw_dir, prothgt_train_pt)
         val_pt = _find_file_recursive(dp.raw_dir, prothgt_val_pt)
@@ -100,19 +91,17 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
             overlap_threshold=inverse_overlap_threshold,
         )
 
-        # If ProtHGT already has pretrained embeddings (ProtT5/ESM2/etc) and you want to treat them as semantic:
-        # rename/copy them to ent_semantic.pt inside ingest_prothgt_split_graphs.
-        # RGCN on ProtHGT is optional; enable only if cfg.build_rgcn_embeddings is True.
-        if _should_build_rgcn(cfg):
+        if build_rgcn_embeddings:
             pretrain_rgcn(
                 processed_dir=dp.processed_dir,
                 embed_dim=prothgt_embed_dim,
                 device=rgcn_device,
                 epochs=rgcn_epochs,
                 lr=rgcn_lr,
-                semantic_filename=cfg.get("prothgt_semantic_filename", "ent_semantic.pt"),
+                semantic_filename="ent_semantic.pt",
                 output_entity_filename="ent_semantic_rgcn.pt",
                 output_relation_filename="rel_rgcn.pt",
+                allow_random_semantic_init=False,
             )
 
         meta["variant"] = variant
@@ -165,7 +154,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     output_filename="ent_semantic.pt",
                 )
 
-            if _should_build_rgcn(cfg):
+            if build_rgcn_embeddings:
                 pretrain_rgcn(
                     processed_dir=dp.processed_dir,
                     embed_dim=int(cfg.get("embed_dim", 500)),
@@ -175,6 +164,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     semantic_filename="ent_semantic.pt",
                     output_entity_filename="ent_semantic_rgcn.pt",
                     output_relation_filename="rel_rgcn.pt",
+                    allow_random_semantic_init=False,
                 )
 
             meta["variant"] = variant
@@ -183,8 +173,10 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     # ----------------------------
     # 3) Kinship (via PyKEEN)
     # ----------------------------
-    # Kinship: no text descriptions, so no ent_semantic.pt unless you create synthetic text.
-    # Create both variants, then (optionally) run RGCN with a learned embedding init.
+    kinship_build_structural_init = bool(cfg.get("kinship_build_structural_init", True))
+    kinship_rgcn_epochs = int(cfg.get("kinship_rgcn_epochs", rgcn_epochs))
+    kinship_rgcn_lr = float(cfg.get("kinship_rgcn_lr", rgcn_lr))
+
     for variant in ["with_inverses", "no_inverses"]:
         dp = DatasetPaths(base_path, "kinship", variant)
         ensure_dirs(dp)
@@ -195,15 +187,14 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
             overlap_threshold=inverse_overlap_threshold,
         )
 
-        # Optional: build a random/learned "semantic" init so RGCN can run and produce ent_semantic_rgcn.pt
-        if _should_build_rgcn(cfg) and bool(cfg.get("kinship_build_structural_init", True)):
+        if build_rgcn_embeddings and kinship_build_structural_init:
             pretrain_rgcn(
                 processed_dir=dp.processed_dir,
                 embed_dim=int(cfg.get("embed_dim", 500)),
                 device=rgcn_device,
-                epochs=int(cfg.get("kinship_rgcn_epochs", rgcn_epochs)),
-                lr=float(cfg.get("kinship_rgcn_lr", rgcn_lr)),
-                semantic_filename=cfg.get("kinship_semantic_filename", "ent_semantic.pt"),
+                epochs=kinship_rgcn_epochs,
+                lr=kinship_rgcn_lr,
+                semantic_filename="ent_semantic.pt",
                 output_entity_filename="ent_semantic_rgcn.pt",
                 output_relation_filename="rel_rgcn.pt",
                 allow_random_semantic_init=True,
