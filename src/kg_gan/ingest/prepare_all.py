@@ -176,50 +176,44 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
             meta["variant"] = variant
             out[f"{prothgt_dataset_name}:{variant}"] = meta
 
-    # ============================================================
-    # KG-BERT datasets (UMLS + YAGO3-10) 
-    # ============================================================
+    # ----------------------------
+    #  KG-BERT datasets 
+    # ----------------------------
     enable_kgbert = bool(cfg.get("enable_kgbert", True))
-
+    
     if enable_kgbert:
-        kgbert_data_dir = cfg["kgbert_data_dir"]
-        umls_src = os.path.join(kgbert_data_dir, "umls")
-
-        yago_src: Optional[str] = None
-        for cand in ["YAGO3-10", "yago3-10"]:
-            p = os.path.join(kgbert_data_dir, cand)
-            if os.path.exists(p):
-                yago_src = p
-                break
-        if yago_src is None:
-            raise FileNotFoundError("Could not find YAGO3-10 in kgbert_data_dir")
-
+        kgbert_datasets = cfg.get("kgbert_datasets", ["umls","yago3-10"])
+        kgbert_datasets = [str(x).lower() for x in kgbert_datasets]
+    
         umls_text_model = cfg.get("umls_text_model", "cambridgeltl/SapBERT-from-PubMedBERT-fulltext")
         yago_text_model = cfg.get("yago3-10_text_model", "sentence-transformers/all-mpnet-base-v2")
-
-        for name, src in [("umls", umls_src), ("yago3-10", yago_src)]:
-            # Base variant folder used as source when copying text embeddings to no_inverses
+    
+        for name in kgbert_datasets:
+            # Build text once in with_inverses and copy to no_inverses
             base_dp = DatasetPaths(base_path, name, "with_inverses")
-
+    
             for variant in ["with_inverses", "no_inverses"]:
                 dp = DatasetPaths(base_path, name, variant)
                 ensure_dirs(dp)
-
-                # This is fine to do for both variants; it only copies missing files.
-                _sync_raw(src, dp.raw_dir)
-
+    
+                # IMPORTANT: your raw files are already here, do not use kgbert_data_dir
+                if not os.path.exists(dp.raw_dir):
+                    # Dataset not present in your datasets folder, skip it
+                    continue
+    
+                # Ingest from dp.raw_dir directly
                 meta = ingest_kgbert_dataset(
                     src_dir=dp.raw_dir,
                     out_dir_processed=dp.processed_dir,
                     remove_inverses_variant=(variant == "no_inverses"),
                     overlap_threshold=inverse_overlap_threshold,
                 )
-
-                # Text embeddings are identical across variants (entities don't change),
-                # so build once in with_inverses then copy to no_inverses.
+    
+                # Choose model
+                model_name = umls_text_model if name == "umls" else yago_text_model
+    
+                # Build text embeddings (build once, copy once)
                 if build_text_embeddings:
-                    model_name = umls_text_model if name == "umls" else yago_text_model
-
                     if variant == "with_inverses":
                         build_entity_semantic_embeddings_from_kgbert_folder(
                             raw_dir=dp.raw_dir,
@@ -238,8 +232,8 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                             os.path.join(base_dp.processed_dir, kgbert_text_out),
                             os.path.join(dp.processed_dir, kgbert_text_out),
                         )
-
-                # RGCN refinement runs per variant by default (graph differs).
+    
+                # RGCN refinement (per variant)
                 if build_rgcn_embeddings:
                     pretrain_rgcn(
                         processed_dir=dp.processed_dir,
@@ -259,9 +253,10 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
                         use_fp16=rgcn_fp16,
                         pin_memory=rgcn_pin_memory,
                     )
-
+    
                 meta["variant"] = variant
                 out[f"{name}:{variant}"] = meta
+
 
     # ============================================================
     # Kinship
