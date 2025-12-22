@@ -1,5 +1,4 @@
-torch
-numpy
+numpy<2.0
 pandas
 tqdm
 scikit-learn
@@ -12,6 +11,6 @@ transformers
 sentencepiece
 accelerate
 pykeen
-torch-geometric
 sentence-transformers
+
 
