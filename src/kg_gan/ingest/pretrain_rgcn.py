@@ -1,8 +1,9 @@
+# src/kg_gan/ingest/pretrain_rgcn.py
 from __future__ import annotations
 
-import json
 import os
-from typing import List, Optional
+import json
+from typing import Optional, Sequence
 
 import torch
 import torch.nn as nn
@@ -47,7 +48,6 @@ def _maybe_make_semantic_init(
     allow_random: bool,
 ) -> torch.Tensor:
     sem_path = os.path.join(processed_dir, semantic_filename)
-
     if os.path.exists(sem_path):
         x = torch.load(sem_path, map_location="cpu")
         if not isinstance(x, torch.Tensor):
@@ -69,64 +69,54 @@ def _maybe_make_semantic_init(
     x = torch.empty(num_entities, embed_dim, dtype=torch.float32)
     nn.init.normal_(x, mean=0.0, std=0.02)
     torch.save(x, sem_path)
-    return x.float().contiguous()
+    return x
 
 
-def _device_from_str(device: str) -> torch.device:
-    d = (device or "").strip().lower()
-    if d == "":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if d == "cuda" and not torch.cuda.is_available():
-        return torch.device("cpu")
-    return torch.device(d)
+def _ensure_rel_emb(processed_dir: str, num_relations: int, embed_dim: int) -> torch.Tensor:
+    rel_path = os.path.join(processed_dir, "rel_emb.pt")
+    if os.path.exists(rel_path):
+        x = torch.load(rel_path, map_location="cpu")
+        if isinstance(x, torch.Tensor) and x.ndim == 2 and x.shape[0] == num_relations and x.shape[1] == embed_dim:
+            return x.float().contiguous()
+    x = torch.empty(num_relations, embed_dim, dtype=torch.float32)
+    nn.init.normal_(x, mean=0.0, std=0.02)
+    torch.save(x, rel_path)
+    return x
 
 
 def pretrain_rgcn(
     processed_dir: str,
     embed_dim: int,
     device: str = "cuda",
-    epochs: int = 10,
+    epochs: int = 30,
     lr: float = 1e-3,
-    semantic_filename: str = "ent_bert.pt",
+    semantic_filename: str = "ent_semantic.pt",
     output_entity_filename: str = "ent_semantic_rgcn.pt",
     output_relation_filename: str = "rel_rgcn.pt",
     allow_random_semantic_init: bool = False,
+    # Mini-batch sampling knobs
     batch_size: int = 2048,
-    num_neighbors: Optional[List[int]] = None,
+    num_neighbors: Sequence[int] = (25, 15),
     num_workers: int = 0,
     num_bases: Optional[int] = 32,
     dropout: float = 0.0,
     use_fp16: bool = True,
     pin_memory: bool = True,
-    shuffle: bool = True,
 ) -> None:
-    """
-    Mini-batch RGCN pretraining using neighbor sampling (GPU-safe).
-    It keeps the full graph on CPU and moves sampled subgraphs to GPU.
-
-    Writes into processed_dir:
-      - output_entity_filename: refined entity embeddings
-      - output_relation_filename: relation weights or conv state (conv only keys)
-      - rel_emb.pt: created if missing for downstream compatibility
-    """
-    if num_neighbors is None:
-        num_neighbors = [25, 15]  # good for a 40 GB GPU; reduce if needed
-
-    dev = _device_from_str(device)
+    dev = torch.device(device if device else ("cuda" if torch.cuda.is_available() else "cpu"))
 
     train_path = os.path.join(processed_dir, "train.csv")
     meta_path = os.path.join(processed_dir, "meta.json")
-
     if not os.path.exists(train_path):
         raise FileNotFoundError(f"Missing train.csv in {processed_dir}")
 
-    train_tr = load_triples(train_path)
-    tr = train_tr if isinstance(train_tr, torch.Tensor) else torch.as_tensor(train_tr)
+    tr_np = load_triples(train_path)
+    tr = torch.as_tensor(tr_np, dtype=torch.long)
 
     if tr.numel() == 0:
         raise ValueError("train.csv is empty")
-    if tr.dtype != torch.long:
-        tr = tr.long()
+    if tr.ndim != 2 or tr.shape[1] != 3:
+        raise ValueError(f"train triples must have shape [N,3], got {tuple(tr.shape)}")
 
     if os.path.exists(meta_path):
         with open(meta_path, "r") as f:
@@ -137,7 +127,7 @@ def pretrain_rgcn(
         num_entities = int(torch.max(torch.stack([tr[:, 0], tr[:, 2]])).item()) + 1
         num_relations = int(tr[:, 1].max().item()) + 1
 
-    # semantic init stays on CPU
+    # Load or create semantic init on CPU
     x_sem = _maybe_make_semantic_init(
         processed_dir=processed_dir,
         semantic_filename=semantic_filename,
@@ -146,15 +136,32 @@ def pretrain_rgcn(
         allow_random=allow_random_semantic_init,
     )
 
-    # full edge list stays on CPU
+    # Build PyG graph on CPU for NeighborLoader
     src = tr[:, 0].contiguous()
     rel = tr[:, 1].contiguous()
     dst = tr[:, 2].contiguous()
-
     edge_index = torch.stack([src, dst], dim=0).contiguous()
-    edge_type = rel
+    edge_type = rel.contiguous()
 
-    data = Data(x=x_sem, edge_index=edge_index, edge_type=edge_type, num_nodes=num_entities)
+    data = Data(
+        x=x_sem,
+        edge_index=edge_index,
+        edge_type=edge_type,
+        num_nodes=num_entities,
+    )
+
+    # Seed nodes: train over all nodes in mini-batches
+    input_nodes = torch.arange(num_entities, dtype=torch.long)
+
+    loader = NeighborLoader(
+        data,
+        input_nodes=input_nodes,
+        num_neighbors=list(num_neighbors),
+        batch_size=int(batch_size),
+        shuffle=True,
+        num_workers=int(num_workers),
+        pin_memory=bool(pin_memory),
+    )
 
     model = RGCNEncoder(
         in_dim=embed_dim,
@@ -164,26 +171,14 @@ def pretrain_rgcn(
         dropout=dropout,
     ).to(dev)
 
-    opt = Adam(model.parameters(), lr=lr)
+    opt = Adam(model.parameters(), lr=float(lr))
 
     scaler = torch.cuda.amp.GradScaler(enabled=(use_fp16 and dev.type == "cuda"))
 
-    seed_nodes = torch.arange(num_entities, dtype=torch.long)
-
-    train_loader = NeighborLoader(
-        data,
-        input_nodes=seed_nodes,
-        num_neighbors=num_neighbors,
-        batch_size=batch_size,
-        shuffle=shuffle,
-        num_workers=num_workers,
-        pin_memory=(pin_memory and dev.type == "cuda"),
-        persistent_workers=(num_workers > 0),
-    )
-
     model.train()
-    for epoch in range(int(epochs)):
-        for batch in train_loader:
+    for _epoch in range(int(epochs)):
+        for batch in loader:
+            # batch is a sampled subgraph; it includes n_id mapping to global node ids
             batch = batch.to(dev, non_blocking=True)
 
             opt.zero_grad(set_to_none=True)
@@ -191,57 +186,46 @@ def pretrain_rgcn(
             with torch.cuda.amp.autocast(enabled=(use_fp16 and dev.type == "cuda")):
                 out = model(batch.x, batch.edge_index, batch.edge_type)
 
-                # edge reconstruction-ish objective on sampled edges
-                s = batch.edge_index[0]
-                t = batch.edge_index[1]
-                loss = (out[s] - out[t]).pow(2).mean()
+                # Loss on the sampled edges
+                e_src = batch.edge_index[0]
+                e_dst = batch.edge_index[1]
+                loss = (out[e_src] - out[e_dst]).pow(2).mean()
 
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
 
-        # uncomment if you want logs
-        # print(f"[RGCN] epoch {epoch+1}/{epochs} loss={loss.item():.6f}")
-
-    # Inference: compute embeddings for all nodes, still in mini-batches
+    # Build embeddings for ALL nodes via batched inference using the same NeighborLoader idea.
+    # We keep only outputs for the seed nodes in each batch.
     model.eval()
-    out_all = torch.empty((num_entities, embed_dim), dtype=torch.float32)
+    out_all = torch.empty((num_entities, embed_dim), dtype=torch.float32, device="cpu")
 
     infer_loader = NeighborLoader(
         data,
-        input_nodes=seed_nodes,
-        num_neighbors=num_neighbors,
-        batch_size=batch_size,
+        input_nodes=input_nodes,
+        num_neighbors=list(num_neighbors),
+        batch_size=int(batch_size),
         shuffle=False,
-        num_workers=num_workers,
-        pin_memory=(pin_memory and dev.type == "cuda"),
-        persistent_workers=(num_workers > 0),
+        num_workers=int(num_workers),
+        pin_memory=bool(pin_memory),
     )
 
     with torch.no_grad():
         for batch in infer_loader:
+            seed_n = int(batch.batch_size)
+            global_ids = batch.n_id[:seed_n].cpu()
+
             batch = batch.to(dev, non_blocking=True)
             with torch.cuda.amp.autocast(enabled=(use_fp16 and dev.type == "cuda")):
                 out = model(batch.x, batch.edge_index, batch.edge_type)
 
-            seed_n_id = batch.n_id[: batch.batch_size].cpu()
-            out_seed = out[: batch.batch_size].detach().float().cpu()
-            out_all[seed_n_id] = out_seed
+            out_seed = out[:seed_n].detach().float().cpu()
+            out_all[global_ids] = out_seed
 
     torch.save(out_all, os.path.join(processed_dir, output_entity_filename))
 
-    # Save relation params
-    rel_path = os.path.join(processed_dir, output_relation_filename)
-    state = model.state_dict()
-    if "conv2.weight" in state:
-        torch.save(state["conv2.weight"].detach().cpu(), rel_path)
-    else:
-        # if num_bases is used, weight may be composed, so save conv-related state
-        torch.save({k: v.detach().cpu() for k, v in state.items() if "conv" in k}, rel_path)
+    # Ensure a relation embedding table exists for DistMult
+    rel_emb = _ensure_rel_emb(processed_dir, num_relations=num_relations, embed_dim=embed_dim)
 
-    # Ensure rel_emb.pt exists
-    rel_emb_path = os.path.join(processed_dir, "rel_emb.pt")
-    if not os.path.exists(rel_emb_path):
-        rel_emb = torch.empty(num_relations, embed_dim, dtype=torch.float32)
-        nn.init.normal_(rel_emb, mean=0.0, std=0.02)
-        torch.save(rel_emb, rel_emb_path)
+    # Save a copy as rel_rgcn.pt for consistency with your training configs
+    torch.save(rel_emb, os.path.join(processed_dir, output_relation_filename))
