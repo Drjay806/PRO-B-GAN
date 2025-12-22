@@ -48,9 +48,10 @@ class Config:
     noise_dim: int = 64
     context_dim: int = 500
 
-    ent_rgcn_path: str = "ent_rgcn.pt"
+    # Updated defaults to match ingestion outputs
+    ent_rgcn_path: str = "ent_semantic_rgcn.pt"
     ent_bert_path: str = "ent_bert.pt"
-    rel_emb_path: str = "rel_emb.pt"
+    rel_emb_path: str = "rel_rgcn.pt"
 
     node_types_path: str = ""  # optional .npy int64 of length num_entities
     use_type_fusion: bool = False
@@ -93,7 +94,7 @@ class Config:
     hard_miner_refresh_epochs: int = 5
     hard_miner_pool_mult: int = 8  # candidate pool = hard_k * mult
 
-    context_neighbor_dropout: float = 0.40  # 0.30 to 0.50
+    context_neighbor_dropout: float = 0.40
     context_mask_leave_one_out: bool = True
     max_neighbors_per_rel: int = 64
     no_context_learned: bool = True
