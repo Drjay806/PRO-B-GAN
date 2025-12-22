@@ -24,17 +24,39 @@ class TripletDataset(Dataset):
 
 
 def load_triples(path: str) -> Triples:
+    """
+    Robust loader that supports:
+      - header CSV with columns in {h,r,t} or {H,R,T}
+      - headerless CSV where each row is h,r,t
+      - CSV with extra columns (takes first 3 if no recognized header)
+    """
     df = pd.read_csv(path)
-    cols = set(df.columns)
+    cols = [str(c).strip() for c in df.columns.tolist()]
+    colset = set(cols)
 
-    if {"H", "R", "T"}.issubset(cols):
+    if {"H", "R", "T"}.issubset(colset):
         h, r, t = df["H"].to_numpy(), df["R"].to_numpy(), df["T"].to_numpy()
-    elif {"h", "r", "t"}.issubset(cols):
-        h, r, t = df["h"].to_numpy(), df["r"].to_numpy(), df["t"].to_numpy()
-    else:
-        h, r, t = df.iloc[:, 0].to_numpy(), df.iloc[:, 1].to_numpy(), df.iloc[:, 2].to_numpy()
+        return np.stack([h, r, t], axis=1).astype(np.int64)
 
-    return np.stack([h, r, t], axis=1).astype(np.int64)
+    if {"h", "r", "t"}.issubset(colset):
+        h, r, t = df["h"].to_numpy(), df["r"].to_numpy(), df["t"].to_numpy()
+        return np.stack([h, r, t], axis=1).astype(np.int64)
+
+    # If we get here, it might be headerless (ProtHGT old outputs) or custom.
+    # Re-read as headerless, coerce numeric, drop bad rows.
+    df2 = pd.read_csv(path, header=None)
+    if df2.shape[1] < 3:
+        raise ValueError(f"Expected at least 3 columns in triples CSV: {path}")
+
+    df2 = df2.iloc[:, :3].copy()
+    for j in range(3):
+        df2[j] = pd.to_numeric(df2[j], errors="coerce")
+    df2 = df2.dropna(axis=0, how="any")
+
+    arr = df2.to_numpy(dtype=np.int64, copy=True)
+    if arr.ndim != 2 or arr.shape[1] != 3:
+        raise ValueError(f"Triples array shape mismatch in {path}: got {arr.shape}, expected (N,3)")
+    return arr
 
 
 def load_meta(path: str) -> Dict[str, Any]:
