@@ -2,53 +2,30 @@
 set -e
 
 python -m pip install --upgrade pip
+
+# Keep numpy compatible with older torch wheels
+python -m pip install "numpy<2.0"
+
+# Pin torch/cu118 (known-good with your prior PyG wheels)
+python -m pip install torch==2.0.0 torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# Install PyG binary extensions that enable NeighborSampler
+python -m pip install torch-scatter torch-sparse torch-cluster torch-spline-conv pyg-lib \
+  -f https://data.pyg.org/whl/torch-2.0.0+cu118.html
+
+# Install torch-geometric after extensions
+python -m pip install torch-geometric
+
+# Install the rest of your python deps
 python -m pip install -r requirements.txt
-
-# -----------------------------
-# Install PyG accelerator wheels
-# Required for NeighborLoader/NeighborSampler:
-# - pyg-lib OR torch-sparse (we install both)
-# Must match the current torch + CUDA build
-# -----------------------------
-python - <<'PY'
-import re
-import torch
-
-torch_ver = torch.__version__.split("+")[0]  # e.g., "2.4.1"
-cuda_ver = torch.version.cuda                # e.g., "12.1" or None
-
-if cuda_ver is None:
-    tag = "cpu"
-else:
-    # "12.1" -> "cu121", "11.8" -> "cu118"
-    tag = "cu" + re.sub(r"\.", "", cuda_ver)
-
-url = f"https://data.pyg.org/whl/torch-{torch_ver}+{tag}.html"
-print(url)
-PY
-
-PYG_WHL_URL=$(python - <<'PY'
-import re
-import torch
-torch_ver = torch.__version__.split("+")[0]
-cuda_ver = torch.version.cuda
-if cuda_ver is None:
-    tag = "cpu"
-else:
-    tag = "cu" + re.sub(r"\.", "", cuda_ver)
-print(f"https://data.pyg.org/whl/torch-{torch_ver}+{tag}.html")
-PY
-)
-
-# Install PyG binary extensions matched to Torch+CUDA
-python -m pip install --no-cache-dir \
-  pyg-lib torch-scatter torch-sparse torch-cluster torch-spline-conv \
-  -f "${PYG_WHL_URL}"
-
-# Ensure torch-geometric is installed after the extensions
-python -m pip install --no-cache-dir torch-geometric
 
 # Install your package
 python -m pip install -e .
 
-.
+# Verify backends
+python - <<'PY'
+import torch
+print("torch:", torch.__version__, "cuda:", torch.version.cuda)
+import pyg_lib, torch_sparse
+print("pyg-lib OK, torch-sparse OK")
+PY
