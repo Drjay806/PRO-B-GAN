@@ -1,22 +1,22 @@
 {
   "base_path": "/content/drive/MyDrive/1282025 pro b gan",
+
+  "enable_prothgt": true,
+  "enable_kgbert": true,
+  "enable_kinship": true,
+
   "kgbert_data_dir": "/content/path/to/kg-bert/data",
 
   "build_text_embeddings": true,
   "build_rgcn_embeddings": true,
-
   "embed_dim": 500,
-
-  "inverse_overlap_threshold": 0.5,
 
   "text_device": "cuda",
   "text_batch_size": 64,
   "text_max_length": 64,
   "prefer_entity2textlong": true,
   "text_use_cls": false,
-
-  "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
-  "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2",
+  "kgbert_text_output": "ent_bert.pt",
 
   "rgcn_device": "cuda",
   "rgcn_epochs": 30,
@@ -30,20 +30,22 @@
   "rgcn_fp16": true,
   "rgcn_pin_memory": true,
 
-  "rgcn_semantic_filename": "ent_bert.pt",
   "rgcn_out_entity": "ent_semantic_rgcn.pt",
   "rgcn_out_rel": "rel_rgcn.pt",
 
-  "prothgt_gdrive_folder_url": "",
+  "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
+  "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2",
+
   "prothgt_dataset_name": "prothgt_prott5",
   "prothgt_embed_dim": 500,
-  "prothgt_embedding_key_map": {},
+
   "prothgt_skip_download": true,
+  "prothgt_raw_shared_dir": "/content/drive/MyDrive/1282025 pro b gan/raw_sources/prothgt_prott5",
+
   "prothgt_train_pt": "prothgt-prott5-train-graph.pt",
   "prothgt_val_pt": "prothgt-prott5-val-graph.pt",
   "prothgt_test_pt": "prothgt-prott5-test-graph.pt",
 
-  "kinship_build_structural_init": true,
-  "kinship_rgcn_epochs": 30,
-  "kinship_rgcn_lr": 0.001
+  "inverse_overlap_threshold": 0.5,
+  "kinship_build_structural_init": true
 }
