@@ -10,10 +10,8 @@ requests
 gdown
 transformers
 sentencepiece
+accelerate
 pykeen
 torch-geometric
-torch
-sentencepiece
-accelerate
-torch-geometric
 sentence-transformers
+
