@@ -241,4 +241,7 @@ def pretrain_rgcn(
 
     # Ensure rel_emb.pt exists
     rel_emb_path = os.path.join(processed_dir, "rel_emb.pt")
-    if not os.path.ex
+    if not os.path.exists(rel_emb_path):
+        rel_emb = torch.empty(num_relations, embed_dim, dtype=torch.float32)
+        nn.init.normal_(rel_emb, mean=0.0, std=0.02)
+        torch.save(rel_emb, rel_emb_path)
