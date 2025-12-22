@@ -30,5 +30,8 @@
   "text_use_cls": false,
 
   "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
-  "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2
+  "umls_text_model": "cambridgeltl/SapBERT-from-PubMedBERT-fulltext",
+  "yago3-10_text_model": "sentence-transformers/all-mpnet-base-v2"
+}
+
 
