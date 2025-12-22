@@ -101,7 +101,7 @@ def prepare_all_datasets(cfg: Dict[str, Any]) -> Dict[str, Any]:
     rgcn_out_rel = str(cfg.get("rgcn_out_rel", "rel_rgcn.pt"))
 
     # ============================================================
-    # 1) ProtHGT 
+    # ProtHGT 
     # ============================================================
     enable_prothgt = bool(cfg.get("enable_prothgt", True))
 
