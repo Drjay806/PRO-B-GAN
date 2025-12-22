@@ -10,7 +10,7 @@ from .ingest_kgbert import ingest_kgbert_dataset
 from .ingest_kinship import ingest_kinship_pykeen
 from .ingest_prothgt import ingest_prothgt_split_graphs
 from .embed_text import build_entity_semantic_embeddings_from_kgbert_folder
-
+from .pretrain_rgcn import pretrain_rgcn
 
 def _sync_raw(src: str, dst: str) -> None:
     os.makedirs(dst, exist_ok=True)
